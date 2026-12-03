@@ -46,6 +46,7 @@
   .jumplist div:hover, .jumplist div.sel { background:#2c3540; }
   .jumplist .r { color:var(--muted); white-space:nowrap; }
   label.inline { display:flex; gap:8px; align-items:flex-start; margin:8px 0 0; font-size:12px; color:var(--muted); cursor:pointer; }
+  .note a { color:var(--accent); }
   .cell.out { opacity:.3; background:#1a1f26; }
   .cell.pair { font-weight:700; }
   .acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
@@ -100,6 +101,7 @@
     <label class="inline"><input type="checkbox" id="wt" checked> Shade hands by how often they reach this spot (a hand that limped 50% earlier fills half its cell here). Action totals are always range-weighted.</label>
     <div class="acts" id="acts"></div>
     <div class="note">Keys: 1–9 take that action, Backspace goes back one step, Esc returns to preflop.</div>
+    <div class="note" id="verlink"></div>
   </section>
 
   <section class="panel">
@@ -147,6 +149,9 @@ async function loadIndex(){
   const r = await fetch(DATA + 'index.json', {cache:'no-store'}); index = await r.json();
   index.set = new Set(index.solves.map(s => key(s.n, s.S, s.mask))); index.fmt = new Map(index.solves.map(s => [key(s.n, s.S, s.mask), s.f || 2]));
   readHash(); buildStatic(); refresh();
+  const v3 = location.hostname.includes('v3') || location.pathname.includes('v3') || DATA.includes('3');
+  $('verlink').innerHTML = v3 ? 'This is <b>version 3</b> (solver-chosen sizes, jams, full continuations). The earlier run is at <a href="https://pelagic-commits.github.io/squid-ranges/">squid-ranges</a>.'
+                              : 'This is <b>version 2</b> (fixed sizes). Version 3, with solver-chosen sizes and jams, fills in depth by depth at <a href="https://squid-ranges-v3.pages.dev/">squid-ranges-v3.pages.dev</a>.';
 }
 function buildStatic(){
   const ps = $('players'); ps.innerHTML = ''; for (const n of [4,5,6,7,8]) ps.add(new Option(n + ' players', n));
