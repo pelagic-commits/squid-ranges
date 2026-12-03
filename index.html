@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Squid Game Hold'em – Preflop Ranges</title>
+<style>
+  :root { --bg:#111418; --panel:#1a1f26; --line:#2a313b; --txt:#e6e9ee; --muted:#8b96a5; --accent:#4cc3ff;
+          --fold:#3a4350; --check:#4b5a78; --limp:#2e9aa8; --call:#3fae6a; --raise:#e0872a; --allin:#d6344a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--txt); }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:18px; font-weight:600; }
+  header .sub { color:var(--muted); font-size:13px; }
+  main { display:grid; grid-template-columns: 330px 1fr 300px; gap:16px; padding:16px 20px; max-width:1500px; }
+  @media (max-width:1100px){ main { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .panel h2 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); font-weight:600; }
+  label { display:block; color:var(--muted); font-size:12px; margin:10px 0 4px; }
+  select, button { font:inherit; background:#232a33; color:var(--txt); border:1px solid var(--line); border-radius:6px; padding:6px 9px; }
+  select { width:100%; }
+  button { cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  .seats { display:flex; flex-wrap:wrap; gap:6px; margin-top:4px; }
+  .seat { flex:1 1 60px; text-align:center; padding:7px 4px; border-radius:8px; border:1px solid var(--line); cursor:pointer; user-select:none; background:#232a33; }
+  .seat .pos { font-weight:600; }
+  .seat .st { font-size:11px; color:var(--muted); }
+  .seat.nosquid { background:#3a2430; border-color:#8a3a4e; }
+  .seat.nosquid .st { color:#ff9db0; }
+  .seat.acting { outline:2px solid var(--accent); }
+  .kline { margin-top:8px; font-size:13px; }
+  .kline b { color:#ff9db0; }
+  .note { color:var(--muted); font-size:12px; margin-top:10px; }
+  .crumbs { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:10px; min-height:30px; }
+  .crumb { background:#232a33; border:1px solid var(--line); border-radius:6px; padding:4px 8px; font-size:12px; cursor:pointer; }
+  .crumb:hover { border-color:var(--accent); }
+  .crumb.fold { opacity:.7; }
+  .actor { font-size:16px; font-weight:600; margin:6px 0 10px; }
+  .actor span { color:var(--accent); }
+  .grid { display:grid; grid-template-columns:repeat(13, 1fr); gap:2px; width:100%; max-width:640px; aspect-ratio:1; }
+  .cell { position:relative; border-radius:3px; font-size:11px; display:flex; align-items:flex-start; justify-content:flex-start; padding:3px 0 0 4px; color:#fff; text-shadow:0 0 3px #000; overflow:hidden; cursor:default; }
+  .cell.pair { font-weight:700; }
+  .acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .act { display:flex; align-items:center; gap:8px; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:#232a33; cursor:pointer; min-width:150px; }
+  .act:hover { border-color:var(--accent); }
+  .act.leaf { cursor:default; opacity:.85; }
+  .sw { width:14px; height:14px; border-radius:3px; flex:none; }
+  .act .f { margin-left:auto; font-weight:600; }
+  .act .c { font-size:11px; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  td, th { padding:3px 4px; text-align:right; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; }
+  td:first-child, th:first-child { text-align:left; }
+  .hover { margin-top:10px; font-size:13px; min-height:40px; color:var(--muted); }
+  .hover b { color:var(--txt); }
+  .warn { color:#ffb86b; }
+  .missing { color:#ff9db0; }
+  .legend div { display:flex; gap:8px; align-items:center; font-size:13px; margin-bottom:6px; }
+  footer { padding:10px 20px 30px; color:var(--muted); font-size:12px; max-width:1500px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Squid Game Hold'em – Preflop Ranges</h1>
+  <div class="sub">0.5bb ante per player · one squid per player, earned by winning a pot outright · the game ends when one player is left without a squid, and that player pays everyone 5bb</div>
+</header>
+<main>
+  <section class="panel">
+    <h2>Spot</h2>
+    <label>Players dealt in</label>
+    <select id="players"></select>
+    <label>Effective stack (bb)</label>
+    <select id="stack"></select>
+    <label>Seats – click to toggle who still needs a squid</label>
+    <div class="seats" id="seats"></div>
+    <div class="kline">Players without a squid: <b id="kcount">0</b> <button id="allsquid" style="margin-left:8px;font-size:12px">no squid game</button> <button id="nosquid" style="font-size:12px">nobody has one</button></div>
+    <div class="note" id="statenote"></div>
+    <h2 style="margin-top:18px">Squid stakes this hand</h2>
+    <div class="note" id="stakes" style="margin-top:0"></div>
+    <h2 style="margin-top:18px">Seat EV this hand (bb)</h2>
+    <table id="evtable"></table>
+    <div class="note" id="pnote"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Action</h2>
+    <div class="crumbs" id="crumbs"></div>
+    <div class="actor" id="actor"></div>
+    <div class="grid" id="grid"></div>
+    <div class="hover" id="hover">Hover a hand for exact frequencies.</div>
+    <div class="acts" id="acts"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Legend</h2>
+    <div class="legend">
+      <div><span class="sw" style="background:var(--raise)"></span> Raise (to the size shown)</div>
+      <div><span class="sw" style="background:var(--allin)"></span> All-in</div>
+      <div><span class="sw" style="background:var(--call)"></span> Call</div>
+      <div><span class="sw" style="background:var(--limp)"></span> Limp</div>
+      <div><span class="sw" style="background:var(--check)"></span> Check (BB option)</div>
+      <div><span class="sw" style="background:var(--fold)"></span> Fold</div>
+    </div>
+    <h2 style="margin-top:18px">Model</h2>
+    <div class="note" style="margin-top:0" id="model">
+      Monte-Carlo CFR on an abstracted preflop tree. Open 2.5bb; isolation raises over limpers are offered at pot-sized and 1.5× pot-sized raises (the pot includes antes, blinds and limps, so they grow with players and limpers) and the solver picks; 3-bet 3× the open at 100bb growing to about 5.6× at 2000bb (+1× from the blinds, +1× per caller); 4-bet 2.3× growing to 3.2×; sized raises stop at the 4-bet, with a 5-bet jam where stacks allow; limps allowed (up to three limpers, two raises after a limp).
+      Pots that see a flop are settled by preflop equity scaled by an equity-realization model (position, initiative, hand playability, number of players, stack-to-pot ratio), calibrated against standard 6-max 100bb GTO frequencies.
+      Squid value is exact under symmetric future play: a squid holder is worth +5bb, a player without one is worth −5·(n−k)/k bb with k players still needing one, so winning this pot is worth 5·n/k bb to a squidless player.
+    </div>
+    <div class="note" id="params"></div>
+  </section>
+</main>
+<footer>Seats are listed in preflop order; BB acts last preflop. Frequencies are per hand class (169 classes). Lines reached by under 0.2–0.3% of hands are not stored.</footer>
+<script>
+const DATA = 'data/';
+const STACKS = [100,150,200,250,300,400,500,600,700,800,900,1000,1200,1400,1600,1800,2000];
+const RANKS = 'AKQJT98765432';
+const COLORS = { f:'var(--fold)', x:'var(--check)', l:'var(--limp)', c:'var(--call)', r:'var(--raise)', a:'var(--allin)' };
+let index = null, solve = null, nodeMap = null;
+const state = { n: 6, S: 100, mask: 0, path: [] };
+const $ = id => document.getElementById(id);
+function popcount(m){ let c=0; while(m){ m&=m-1; c++; } return c; }
+function key(n,S,mask){ return `${n}|${S}|${mask}`; }
+function label(h){ const i=Math.floor(h/13), j=h%13; if(i===j) return RANKS[i]+RANKS[i]; return i<j ? RANKS[i]+RANKS[j]+'s' : RANKS[j]+RANKS[i]+'o'; }
+function combos(h){ const i=Math.floor(h/13), j=h%13; return i===j?6:(i<j?4:12); }
+function tok(a){ return a.includes(':') ? a.split(':')[0] : a[0]; }
+function amt(a){ return a.includes(':') ? a.split(':')[1] : a.slice(1); }
+function actLabel(a){ const c=a[0]; if(c==='f') return 'Fold'; if(c==='x') return 'Check'; if(c==='l') return 'Limp'; if(c==='c') return 'Call'; if(c==='a') return 'All-in' + (amt(a) ? ' ('+amt(a)+'bb)' : ''); return 'Raise to '+amt(a)+'bb'; }
+function positions(n){ return ({4:['CO','BTN','SB','BB'],5:['HJ','CO','BTN','SB','BB'],6:['LJ','HJ','CO','BTN','SB','BB'],7:['UTG','LJ','HJ','CO','BTN','SB','BB'],8:['UTG','UTG1','LJ','HJ','CO','BTN','SB','BB']})[n]; }
+
+async function loadIndex(){
+  const r = await fetch(DATA + 'index.json', {cache:'no-store'}); index = await r.json();
+  index.set = new Set(index.solves.map(s => key(s.n, s.S, s.mask)));
+  readHash(); buildStatic(); refresh();
+}
+function buildStatic(){
+  const ps = $('players'); ps.innerHTML = ''; for (const n of [4,5,6,7,8]) ps.add(new Option(n + ' players', n));
+  const st = $('stack'); st.innerHTML = ''; for (const S of STACKS) st.add(new Option(S + 'bb', S));
+  ps.onchange = () => { state.n = +ps.value; state.mask &= (1<<state.n)-1; state.path = []; refresh(); };
+  st.onchange = () => { state.S = +st.value; state.path = []; refresh(); };
+  $('allsquid').onclick = () => { state.mask = 0; state.path = []; refresh(); };
+  $('nosquid').onclick = () => { state.mask = (1<<state.n)-1; state.path = []; refresh(); };
+}
+async function refresh(){
+  writeHash();
+  $('players').value = state.n; $('stack').value = state.S;
+  const pos = positions(state.n); const seats = $('seats'); seats.innerHTML = '';
+  pos.forEach((p, i) => {
+    const d = document.createElement('div'); d.className = 'seat' + (((state.mask>>i)&1) ? ' nosquid' : '');
+    d.innerHTML = `<div class="pos">${p}</div><div class="st">${((state.mask>>i)&1) ? 'needs squid' : 'has squid'}</div>`;
+    d.onclick = () => { state.mask ^= (1<<i); state.path = []; refresh(); };
+    seats.appendChild(d);
+  });
+  const k = popcount(state.mask), n = state.n; $('kcount').textContent = k;
+  solve = null; nodeMap = null;
+  if (k === 1) { $('statenote').innerHTML = '<span class="missing">With one player left without a squid the squid game is already over: that player pays every other player 5bb. Toggle another seat, or clear all for plain hold\'em.</span>'; $('stakes').textContent=''; $('evtable').innerHTML=''; $('pnote').textContent=''; renderTree(); return; }
+  if (k === 0) { $('statenote').textContent = 'No squid game: plain hold\'em with these antes.'; $('stakes').textContent = '—'; }
+  else {
+    $('statenote').textContent = '';
+    const vs = -5*(n-k)/k, win = 5*n/k;
+    $('stakes').innerHTML = `A player who still needs a squid is currently worth <b>${vs.toFixed(2)}bb</b> in squid settlement (a holder is worth +5bb). Winning this pot outright is worth <b>+${win.toFixed(2)}bb</b> to a squidless player on top of the pot${k===2 ? ', and ends the game: the other player pays everyone 5bb.' : '.'} Chopped pots award no squid.`;
+  }
+  if (!index.set.has(key(n, state.S, state.mask))) { $('statenote').innerHTML += ' <span class="missing">This state has not been solved yet (the batch run may still be in progress).</span>'; $('evtable').innerHTML=''; $('pnote').textContent=''; renderTree(); return; }
+  const resp = await fetch(`${DATA}${state.S}/n${n}_m${state.mask}.json`, {cache:'no-store'});
+  solve = await resp.json();
+  nodeMap = new Map(solve.nodes.map(nd => [nd.h, nd]));
+  if (solve.sz) {
+    const gz = Uint8Array.from(atob(solve.sz), ch => ch.charCodeAt(0));
+    const ds = new DecompressionStream('gzip'); const w = ds.writable.getWriter(); w.write(gz); w.close();
+    const all = new Uint8Array(await new Response(ds.readable).arrayBuffer()); const L = solve.levels || 255;
+    for (const nd of solve.nodes) { const A = nd.acts.length; nd.buf = new Uint8Array(169 * A); for (let i = 0; i < 169 * A; i++) nd.buf[i] = Math.round(all[nd.off + i] / L * 255); }
+  } else for (const nd of solve.nodes) nd.buf = Uint8Array.from(atob(nd.s), ch => ch.charCodeAt(0));
+  renderInfo(); renderTree();
+}
+function renderInfo(){
+  const pos = positions(state.n); let html = '<tr><th>Seat</th><th>Squid</th><th>Total</th><th>Pot only</th></tr>';
+  pos.forEach((p, i) => { const sq = (solve.mask>>i)&1; html += `<tr><td>${p}</td><td>${solve.mask ? (sq ? '<span class="missing">needs</span>' : 'has') : '–'}</td><td>${solve.ev[i].toFixed(2)}</td><td>${solve.potEv[i].toFixed(2)}</td></tr>`; });
+  $('evtable').innerHTML = html;
+  $('pnote').textContent = solve.mask ? `Chance a player without a squid wins this pot: ${(100*solve.pSquidlessWin).toFixed(1)}%. Total EV includes the change in expected squid settlement.` : '';
+  const pr = solve.params; $('params').textContent = `This solve: ${pr.iters.toLocaleString()} iterations, ${solve.nodesExported} decision points stored. Sizes: 3-bet ${pr.s3}× (+${pr.s3oop}× from the blinds), 4-bet ${pr.s4}×.`;
+}
+function renderTree(){
+  const crumbs = $('crumbs'); crumbs.innerHTML = ''; const pos = positions(state.n);
+  const root = document.createElement('span'); root.className = 'crumb'; root.textContent = 'Preflop'; root.onclick = () => { state.path = []; renderTree(); writeHash(); }; crumbs.appendChild(root);
+  let h = ''; const steps = [];
+  for (let i = 0; i < state.path.length; i++) {
+    const nd = nodeMap && nodeMap.get(h); if (!nd) break;
+    const a = state.path[i]; steps.push({ h, nd, a });
+    const s = document.createElement('span'); s.className = 'crumb' + (a[0] === 'f' ? ' fold' : ''); s.textContent = `${pos[nd.p]} ${actLabel(a).toLowerCase()}`;
+    const depth = i + 1; s.onclick = () => { state.path = state.path.slice(0, depth); renderTree(); writeHash(); }; crumbs.appendChild(s);
+    h = h ? h + '-' + tok(a) : tok(a);
+  }
+  if (steps.length < state.path.length) state.path = state.path.slice(0, steps.length);
+  const nd = nodeMap && nodeMap.get(h);
+  const grid = $('grid'); grid.innerHTML = ''; $('acts').innerHTML = '';
+  document.querySelectorAll('.seat').forEach(s => s.classList.remove('acting'));
+  if (!nd) { $('actor').innerHTML = solve ? '<span class="warn">This line is reached too rarely to be stored.</span>' : ''; return; }
+  const A = nd.acts.length;
+  $('actor').innerHTML = `<span>${pos[nd.p]}</span> to act${(solve.mask>>nd.p)&1 ? ' <span class="missing">(needs a squid)</span>' : (solve.mask ? ' (has a squid)' : '')} · ${(100*nd.reach).toFixed(1)}% of hands reach here`;
+  document.querySelectorAll('.seat')[nd.p].classList.add('acting');
+  const tot = new Array(A).fill(0); let w = 0;
+  for (let hh = 0; hh < 169; hh++) {
+    const cw = combos(hh); w += cw;
+    const fr = []; for (let a = 0; a < A; a++) { fr.push(nd.buf[hh*A+a]/255); tot[a] += cw * nd.buf[hh*A+a]/255; }
+    const cell = document.createElement('div'); cell.className = 'cell' + (Math.floor(hh/13)===hh%13 ? ' pair' : ''); cell.textContent = label(hh);
+    let acc = 0; const stops = [];
+    for (let a = A-1; a >= 0; a--) { const pct = fr[a]*100; if (pct <= 0) continue; stops.push(`${COLORS[nd.acts[a][0]]} ${acc}% ${acc+pct}%`); acc += pct; }
+    cell.style.background = `linear-gradient(to bottom, ${stops.join(', ')})`;
+    cell.onmouseenter = () => { $('hover').innerHTML = `<b>${label(hh)}</b> (${cw} combos): ` + nd.acts.map((a,i) => `${actLabel(a)} <b>${(100*fr[i]).toFixed(1)}%</b>`).join(' · '); };
+    grid.appendChild(cell);
+  }
+  nd.acts.forEach((a, i) => {
+    const code = a[0]; const childH = h ? h + '-' + tok(a) : tok(a); const child = nodeMap.get(childH);
+    const el = document.createElement('div'); el.className = 'act' + (child ? '' : ' leaf');
+    el.innerHTML = `<span class="sw" style="background:${COLORS[code]}"></span><span>${actLabel(a)}<div class="c">${child ? 'click to continue' : (code==='f' ? '' : 'no further decision stored')}</div></span><span class="f">${(100*tot[i]/w).toFixed(1)}%</span>`;
+    if (child) el.onclick = () => { state.path.push(a); renderTree(); writeHash(); };
+    $('acts').appendChild(el);
+  });
+}
+let lastHash = '';
+function writeHash(){ lastHash = `#n=${state.n}&s=${state.S}&m=${state.mask}&p=${state.path.join(',')}`; if (location.hash !== lastHash) location.hash = lastHash; }
+function readHash(){ const q = new URLSearchParams(location.hash.slice(1)); if (q.get('n')) state.n = +q.get('n'); if (q.get('s')) state.S = +q.get('s'); if (q.get('m')) state.mask = +q.get('m'); if (q.get('p')) state.path = q.get('p').split(',').filter(Boolean); }
+window.addEventListener('hashchange', () => { if (location.hash === lastHash) return; readHash(); refresh(); });
+loadIndex();
+</script>
+</body>
+</html>
