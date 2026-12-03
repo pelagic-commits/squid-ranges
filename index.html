@@ -39,6 +39,7 @@
   .actor span { color:var(--accent); }
   .grid { display:grid; grid-template-columns:repeat(13, 1fr); gap:2px; width:100%; max-width:640px; aspect-ratio:1; }
   .cell { position:relative; border-radius:3px; font-size:11px; display:flex; align-items:flex-start; justify-content:flex-start; padding:3px 0 0 4px; color:#fff; text-shadow:0 0 3px #000; overflow:hidden; cursor:default; }
+  label.inline { display:flex; gap:8px; align-items:flex-start; margin:8px 0 0; font-size:12px; color:var(--muted); cursor:pointer; }
   .cell.out { opacity:.3; background:#1a1f26; }
   .cell.pair { font-weight:700; }
   .acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
@@ -89,6 +90,7 @@
     <div class="actor" id="actor"></div>
     <div class="grid" id="grid"></div>
     <div class="hover" id="hover">Hover a hand for exact frequencies.</div>
+    <label class="inline"><input type="checkbox" id="wt" checked> Shade hands by how often they reach this spot (a hand that limped 50% earlier fills half its cell here). Action totals are always range-weighted.</label>
     <div class="acts" id="acts"></div>
   </section>
 
@@ -145,6 +147,7 @@ function buildStatic(){
   st.onchange = () => { state.S = +st.value; state.path = []; refresh(); };
   $('allsquid').onclick = () => { state.mask = 0; state.path = []; refresh(); };
   $('nosquid').onclick = () => { state.mask = (1<<state.n)-1; state.path = []; refresh(); };
+  $('wt').onchange = () => renderTree();
 }
 async function refresh(){
   writeHash();
@@ -216,15 +219,20 @@ function renderTree(){
   const A = nd.acts.length;
   $('actor').innerHTML = `<span>${pos[nd.p]}</span> to act${(solve.mask>>nd.p)&1 ? ' <span class="missing">(needs a squid)</span>' : (solve.mask ? ' (has a squid)' : '')} · ${(100*nd.reach).toFixed(1)}% of hands reach here`;
   document.querySelectorAll('.seat')[nd.p].classList.add('acting');
+  // own reach per hand: how often the hand is still in the actor's range here (stored for format 3, else the product of the actor's earlier action frequencies on this line)
+  let own = nd.w ? Array.from(nd.w, x => x/255) : new Array(169).fill(1);
+  if (!nd.w) for (const st of steps) { if (st.nd.p !== nd.p) continue; const ai = st.nd.acts.indexOf(st.a), SA = st.nd.acts.length; if (ai < 0) continue; for (let hh = 0; hh < 169; hh++) own[hh] *= st.nd.buf[hh*SA+ai]/255; }
+  const shade = $('wt').checked; const bg = getComputedStyle(document.body).getPropertyValue('--panel') || '#1a1f26';
   const tot = new Array(A).fill(0); let w = 0;
   for (let hh = 0; hh < 169; hh++) {
-    const rw = nd.w ? nd.w[hh]/255 : 1; const cw = combos(hh) * rw; w += cw;   // range-weighted: how often this hand is still in the actor's range here
+    const rw = own[hh]; const cw = combos(hh) * rw; w += cw;
     const fr = []; for (let a = 0; a < A; a++) { fr.push(nd.buf[hh*A+a]/255); tot[a] += cw * nd.buf[hh*A+a]/255; }
-    const cell = document.createElement('div'); cell.className = 'cell' + (Math.floor(hh/13)===hh%13 ? ' pair' : '') + (rw === 0 ? ' out' : ''); cell.textContent = label(hh);
-    if (rw > 0) { let acc = 0; const stops = [];
-      for (let a = A-1; a >= 0; a--) { const pct = fr[a]*100; if (pct <= 0) continue; stops.push(`${colorOf(nd.acts[a])} ${acc}% ${acc+pct}%`); acc += pct; }
+    const cell = document.createElement('div'); cell.className = 'cell' + (Math.floor(hh/13)===hh%13 ? ' pair' : '') + (rw < 0.002 ? ' out' : ''); cell.textContent = label(hh);
+    if (rw >= 0.002) { let acc = 0; const stops = []; const scale = shade ? rw : 1;   // shaded: the bar fills only the share of the hand that reaches this spot
+      for (let a = A-1; a >= 0; a--) { const pct = fr[a]*100*scale; if (pct <= 0) continue; stops.push(`${colorOf(nd.acts[a])} ${acc}% ${acc+pct}%`); acc += pct; }
+      if (acc < 99.9) stops.push(`${bg} ${acc}% 100%`);
       cell.style.background = `linear-gradient(to bottom, ${stops.join(', ')})`; }
-    cell.onmouseenter = () => { $('hover').innerHTML = rw === 0 ? `<b>${label(hh)}</b>: not in range here (never played this way).` : `<b>${label(hh)}</b> (${combos(hh)} combos${nd.w ? `, in range ${(100*rw).toFixed(0)}%` : ''}): ` + nd.acts.map((a,i) => `${actLabel(a)} <b>${(100*fr[i]).toFixed(1)}%</b>`).join(' · '); };
+    cell.onmouseenter = () => { $('hover').innerHTML = rw < 0.002 ? `<b>${label(hh)}</b>: not in range here (never played this way).` : `<b>${label(hh)}</b> (${combos(hh)} combos, reaches here ${(100*rw).toFixed(0)}% of the time): ` + nd.acts.map((a,i) => `${actLabel(a)} <b>${(100*fr[i]).toFixed(1)}%</b>` + (shade && rw < 0.995 ? ` <span class="c">(${(100*fr[i]*rw).toFixed(1)}% of all)</span>` : '')).join(' · '); };
     grid.appendChild(cell);
   }
   nd.acts.forEach((a, i) => {
