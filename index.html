@@ -181,7 +181,7 @@ function renderInfo(){
   pos.forEach((p, i) => { const sq = (solve.mask>>i)&1; html += `<tr><td>${p}</td><td>${solve.mask ? (sq ? '<span class="missing">needs</span>' : 'has') : '–'}</td><td>${solve.ev[i].toFixed(2)}</td><td>${solve.potEv[i].toFixed(2)}</td></tr>`; });
   $('evtable').innerHTML = html;
   $('pnote').textContent = solve.mask ? `Chance a player without a squid wins this pot: ${(100*solve.pSquidlessWin).toFixed(1)}%. Total EV includes the change in expected squid settlement.` : '';
-  const pr = solve.params; $('params').textContent = `This solve: ${pr.iters.toLocaleString()} iterations, ${solve.nodesExported} decision points stored. Sizes: 3-bet ${pr.s3}× (+${pr.s3oop}× from the blinds), 4-bet ${pr.s4}×.`;
+  const pr = solve.params; $('params').textContent = `This solve: ${pr.iters.toLocaleString()} iterations, ${solve.nodesExported} decision points stored. Sizes: 3-bet ${pr.s3}× (+${pr.s3oop}× from the blinds), 4-bet ${pr.s4}×.` + (solve.clean ? ` Actions under ${Math.round(solve.clean*100)}% at a hand are Monte-Carlo noise and shown as 0.` : '');
 }
 function renderTree(){
   const crumbs = $('crumbs'); crumbs.innerHTML = ''; const pos = positions(state.n);
