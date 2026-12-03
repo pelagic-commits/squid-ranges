@@ -39,6 +39,7 @@
   .actor span { color:var(--accent); }
   .grid { display:grid; grid-template-columns:repeat(13, 1fr); gap:2px; width:100%; max-width:640px; aspect-ratio:1; }
   .cell { position:relative; border-radius:3px; font-size:11px; display:flex; align-items:flex-start; justify-content:flex-start; padding:3px 0 0 4px; color:#fff; text-shadow:0 0 3px #000; overflow:hidden; cursor:default; }
+  .cell.out { opacity:.3; background:#1a1f26; }
   .cell.pair { font-weight:700; }
   .acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
   .act { display:flex; align-items:center; gap:8px; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:#232a33; cursor:pointer; min-width:150px; }
@@ -115,7 +116,7 @@
 </main>
 <footer>Seats are listed in preflop order; BB acts last preflop. Frequencies are per hand class (169 classes). Lines reached by under 0.2–0.3% of hands are not stored.</footer>
 <script>
-const DATA = 'data/';
+const DATA = (new URLSearchParams(location.search).get('data') || 'data') + '/';   // ?data=test3 to view trial data
 const STACKS = [100,150,200,250,300,400,500,600,700,800,900,1000,1200,1400,1600,1800,2000];
 const RANKS = 'AKQJT98765432';
 const COLORS = { f:'var(--fold)', x:'var(--check)', l:'var(--limp)', c:'var(--call)', r:'var(--raise)', r2:'var(--raise2)', r3:'var(--raise3)', r4:'var(--raise4)', a:'var(--allin)' };
@@ -134,7 +135,7 @@ function positions(n){ return ({4:['CO','BTN','SB','BB'],5:['HJ','CO','BTN','SB'
 
 async function loadIndex(){
   const r = await fetch(DATA + 'index.json', {cache:'no-store'}); index = await r.json();
-  index.set = new Set(index.solves.map(s => key(s.n, s.S, s.mask)));
+  index.set = new Set(index.solves.map(s => key(s.n, s.S, s.mask))); index.fmt = new Map(index.solves.map(s => [key(s.n, s.S, s.mask), s.f || 2]));
   readHash(); buildStatic(); refresh();
 }
 function buildStatic(){
@@ -165,6 +166,17 @@ async function refresh(){
     $('stakes').innerHTML = `A player who still needs a squid is currently worth <b>${vs.toFixed(2)}bb</b> in squid settlement (a holder is worth +5bb). Winning this pot outright is worth <b>+${win.toFixed(2)}bb</b> to a squidless player on top of the pot${k===2 ? ', and ends the game: the other player pays everyone 5bb.' : '.'} Chopped pots award no squid.`;
   }
   if (!index.set.has(key(n, state.S, state.mask))) { $('statenote').innerHTML += ' <span class="missing">This state has not been solved yet (the batch run may still be in progress).</span>'; $('evtable').innerHTML=''; $('pnote').textContent=''; renderTree(); return; }
+  const fmt = index.fmt.get(key(n, state.S, state.mask));
+  if (fmt === 3) {                                   // gzip(JSON header, newline, binary): per node 169 range weights + nh*A strategy bytes
+    const resp = await fetch(`${DATA}${state.S}/n${n}_m${state.mask}.bin`, {cache:'no-store'});
+    const ds = new DecompressionStream('gzip'); const all = new Uint8Array(await new Response(resp.body.pipeThrough(ds)).arrayBuffer());
+    const nl = all.indexOf(10); solve = JSON.parse(new TextDecoder().decode(all.subarray(0, nl))); const bin = all.subarray(nl + 1); const L = solve.levels || 255;
+    for (const nd of solve.nodes) {
+      const A = nd.acts.length; nd.w = bin.slice(nd.off, nd.off + 169); nd.buf = new Uint8Array(169 * A); let k = nd.off + 169;
+      for (let h = 0; h < 169; h++) { if (!nd.w[h]) continue; for (let a = 0; a < A; a++) nd.buf[h*A+a] = Math.round(bin[k++] / L * 255); }
+    }
+    nodeMap = new Map(solve.nodes.map(nd => [nd.h, nd])); renderInfo(); renderTree(); return;
+  }
   const resp = await fetch(`${DATA}${state.S}/n${n}_m${state.mask}.json`, {cache:'no-store'});
   solve = await resp.json();
   nodeMap = new Map(solve.nodes.map(nd => [nd.h, nd]));
@@ -181,7 +193,9 @@ function renderInfo(){
   pos.forEach((p, i) => { const sq = (solve.mask>>i)&1; html += `<tr><td>${p}</td><td>${solve.mask ? (sq ? '<span class="missing">needs</span>' : 'has') : '–'}</td><td>${solve.ev[i].toFixed(2)}</td><td>${solve.potEv[i].toFixed(2)}</td></tr>`; });
   $('evtable').innerHTML = html;
   $('pnote').textContent = solve.mask ? `Chance a player without a squid wins this pot: ${(100*solve.pSquidlessWin).toFixed(1)}%. Total EV includes the change in expected squid settlement.` : '';
-  const pr = solve.params; $('params').textContent = `This solve: ${pr.iters.toLocaleString()} iterations, ${solve.nodesExported} decision points stored. Sizes: 3-bet ${pr.s3}× (+${pr.s3oop}× from the blinds), 4-bet ${pr.s4}×.` + (solve.clean ? ` Actions under ${Math.round(solve.clean*100)}% at a hand are Monte-Carlo noise and shown as 0.` : '');
+  const pr = solve.params; $('params').textContent = solve.format === 3
+    ? `This solve: ${pr.iters.toLocaleString()} iterations, ${solve.nodesExported} decision points stored. Size menus the solver chose from: opens ${pr.opens.join('/')}bb; isolation ${pr.iso.join('/')}× pot; 3-bet ${pr.f3.join('/')}× pot; 4-bet ${pr.f4.join('/')}× pot (raise-to = call + fraction × pot after calling); a sized raise past ${Math.round(100*pr.jamfrac)}% of the stack is a jam, and a jam is also offered next to big raises. Actions under ${Math.round(pr.clean*100)}% at a hand are Monte-Carlo noise and shown as 0. Dimmed hands never reach this spot.`
+    : `This solve: ${pr.iters.toLocaleString()} iterations, ${solve.nodesExported} decision points stored. Sizes: 3-bet ${pr.s3}× (+${pr.s3oop}× from the blinds), 4-bet ${pr.s4}×.` + (solve.clean ? ` Actions under ${Math.round(solve.clean*100)}% at a hand are Monte-Carlo noise and shown as 0.` : '');
 }
 function renderTree(){
   const crumbs = $('crumbs'); crumbs.innerHTML = ''; const pos = positions(state.n);
@@ -204,19 +218,19 @@ function renderTree(){
   document.querySelectorAll('.seat')[nd.p].classList.add('acting');
   const tot = new Array(A).fill(0); let w = 0;
   for (let hh = 0; hh < 169; hh++) {
-    const cw = combos(hh); w += cw;
+    const rw = nd.w ? nd.w[hh]/255 : 1; const cw = combos(hh) * rw; w += cw;   // range-weighted: how often this hand is still in the actor's range here
     const fr = []; for (let a = 0; a < A; a++) { fr.push(nd.buf[hh*A+a]/255); tot[a] += cw * nd.buf[hh*A+a]/255; }
-    const cell = document.createElement('div'); cell.className = 'cell' + (Math.floor(hh/13)===hh%13 ? ' pair' : ''); cell.textContent = label(hh);
-    let acc = 0; const stops = [];
-    for (let a = A-1; a >= 0; a--) { const pct = fr[a]*100; if (pct <= 0) continue; stops.push(`${colorOf(nd.acts[a])} ${acc}% ${acc+pct}%`); acc += pct; }
-    cell.style.background = `linear-gradient(to bottom, ${stops.join(', ')})`;
-    cell.onmouseenter = () => { $('hover').innerHTML = `<b>${label(hh)}</b> (${cw} combos): ` + nd.acts.map((a,i) => `${actLabel(a)} <b>${(100*fr[i]).toFixed(1)}%</b>`).join(' · '); };
+    const cell = document.createElement('div'); cell.className = 'cell' + (Math.floor(hh/13)===hh%13 ? ' pair' : '') + (rw === 0 ? ' out' : ''); cell.textContent = label(hh);
+    if (rw > 0) { let acc = 0; const stops = [];
+      for (let a = A-1; a >= 0; a--) { const pct = fr[a]*100; if (pct <= 0) continue; stops.push(`${colorOf(nd.acts[a])} ${acc}% ${acc+pct}%`); acc += pct; }
+      cell.style.background = `linear-gradient(to bottom, ${stops.join(', ')})`; }
+    cell.onmouseenter = () => { $('hover').innerHTML = rw === 0 ? `<b>${label(hh)}</b>: not in range here (never played this way).` : `<b>${label(hh)}</b> (${combos(hh)} combos${nd.w ? `, in range ${(100*rw).toFixed(0)}%` : ''}): ` + nd.acts.map((a,i) => `${actLabel(a)} <b>${(100*fr[i]).toFixed(1)}%</b>`).join(' · '); };
     grid.appendChild(cell);
   }
   nd.acts.forEach((a, i) => {
     const code = a[0]; const childH = h ? h + '-' + tok(a) : tok(a); const child = nodeMap.get(childH);
     const el = document.createElement('div'); el.className = 'act' + (child ? '' : ' leaf');
-    el.innerHTML = `<span class="sw" style="background:${colorOf(a)}"></span><span>${actLabel(a)}<div class="c">${child ? 'click to continue' : (code==='f' ? '' : 'no further decision stored')}</div></span><span class="f">${(100*tot[i]/w).toFixed(1)}%</span>`;
+    el.innerHTML = `<span class="sw" style="background:${colorOf(a)}"></span><span>${actLabel(a)}<div class="c">${child ? 'click to continue' : (code==='f' ? '' : (solve.params.absmin ? `line under ${100*solve.params.absmin}% of hands: not stored` : solve.minreach ? `line under ${100*solve.minreach}% of hands: not stored` : 'no further decision stored'))}</div></span><span class="f">${(100*tot[i]/w).toFixed(1)}%</span>`;
     if (child) el.onclick = () => { state.path.push(a); renderTree(); writeHash(); };
     $('acts').appendChild(el);
   });
