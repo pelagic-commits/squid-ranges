@@ -39,6 +39,12 @@
   .actor span { color:var(--accent); }
   .grid { display:grid; grid-template-columns:repeat(13, 1fr); gap:2px; width:100%; max-width:640px; aspect-ratio:1; }
   .cell { position:relative; border-radius:3px; font-size:11px; display:flex; align-items:flex-start; justify-content:flex-start; padding:3px 0 0 4px; color:#fff; text-shadow:0 0 3px #000; overflow:hidden; cursor:default; }
+  .jump { position:relative; margin:0 0 8px; }
+  .jump input { width:100%; box-sizing:border-box; padding:7px 10px; }
+  .jumplist { position:absolute; left:0; right:0; top:100%; z-index:5; background:#232a33; border:1px solid var(--line); border-radius:6px; max-height:320px; overflow:auto; display:none; }
+  .jumplist div { padding:6px 10px; font-size:12px; cursor:pointer; display:flex; justify-content:space-between; gap:10px; }
+  .jumplist div:hover, .jumplist div.sel { background:#2c3540; }
+  .jumplist .r { color:var(--muted); white-space:nowrap; }
   label.inline { display:flex; gap:8px; align-items:flex-start; margin:8px 0 0; font-size:12px; color:var(--muted); cursor:pointer; }
   .cell.out { opacity:.3; background:#1a1f26; }
   .cell.pair { font-weight:700; }
@@ -86,12 +92,14 @@
 
   <section class="panel">
     <h2>Action</h2>
+    <div class="jump"><input id="jump" type="search" placeholder="Jump to a line: type seats and actions, e.g. &quot;btn raise bb&quot; or &quot;co limp sb&quot; (Enter picks the first match)" autocomplete="off"><div id="jumplist" class="jumplist"></div></div>
     <div class="crumbs" id="crumbs"></div>
     <div class="actor" id="actor"></div>
     <div class="grid" id="grid"></div>
     <div class="hover" id="hover">Hover a hand for exact frequencies.</div>
     <label class="inline"><input type="checkbox" id="wt" checked> Shade hands by how often they reach this spot (a hand that limped 50% earlier fills half its cell here). Action totals are always range-weighted.</label>
     <div class="acts" id="acts"></div>
+    <div class="note">Keys: 1–9 take that action, Backspace goes back one step, Esc returns to preflop.</div>
   </section>
 
   <section class="panel">
@@ -148,6 +156,15 @@ function buildStatic(){
   $('allsquid').onclick = () => { state.mask = 0; state.path = []; refresh(); };
   $('nosquid').onclick = () => { state.mask = (1<<state.n)-1; state.path = []; refresh(); };
   $('wt').onchange = () => renderTree();
+  $('jump').oninput = jumpFilter; $('jump').onblur = () => setTimeout(() => $('jumplist').style.display = 'none', 150); $('jump').onfocus = jumpFilter;
+  $('jump').onkeydown = e => { if (e.key === 'Enter') { jumpTo(jumpSel); e.preventDefault(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { jumpSel = Math.max(0, Math.min(jumpHits.length - 1, jumpSel + (e.key === 'ArrowDown' ? 1 : -1))); $('jumplist').querySelectorAll('div[data-i]').forEach((d, i) => d.classList.toggle('sel', i === jumpSel)); e.preventDefault(); } else if (e.key === 'Escape') { $('jump').blur(); } };
+  document.addEventListener('keydown', e => {           // 1-9: take that action; Backspace: back one step; Esc: preflop
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey || !nodeMap) return;
+    const nd = nodeMap.get(state.path.map(tok).join('-'));
+    if (e.key >= '1' && e.key <= '9' && nd) { const a = nd.acts[+e.key - 1]; if (!a) return; const childH = (state.path.length ? state.path.map(tok).join('-') + '-' : '') + tok(a); if (!nodeMap.get(childH)) return; state.path.push(a); renderTree(); writeHash(); e.preventDefault(); }
+    else if (e.key === 'Backspace' && state.path.length) { state.path.pop(); renderTree(); writeHash(); e.preventDefault(); }
+    else if (e.key === 'Escape' && state.path.length) { state.path = []; renderTree(); writeHash(); }
+  });
 }
 async function refresh(){
   writeHash();
@@ -178,11 +195,11 @@ async function refresh(){
       const A = nd.acts.length; nd.w = bin.slice(nd.off, nd.off + 169); nd.buf = new Uint8Array(169 * A); let k = nd.off + 169;
       for (let h = 0; h < 169; h++) { if (!nd.w[h]) continue; for (let a = 0; a < A; a++) nd.buf[h*A+a] = Math.round(bin[k++] / L * 255); }
     }
-    nodeMap = new Map(solve.nodes.map(nd => [nd.h, nd])); renderInfo(); renderTree(); return;
+    nodeMap = new Map(solve.nodes.map(nd => [nd.h, nd])); buildLines(); renderInfo(); renderTree(); return;
   }
   const resp = await fetch(`${DATA}${state.S}/n${n}_m${state.mask}.json`, {cache:'no-store'});
   solve = await resp.json();
-  nodeMap = new Map(solve.nodes.map(nd => [nd.h, nd]));
+  nodeMap = new Map(solve.nodes.map(nd => [nd.h, nd])); buildLines();
   if (solve.sz) {
     const gz = Uint8Array.from(atob(solve.sz), ch => ch.charCodeAt(0));
     const ds = new DecompressionStream('gzip'); const w = ds.writable.getWriter(); w.write(gz); w.close();
@@ -191,6 +208,28 @@ async function refresh(){
   } else for (const nd of solve.nodes) nd.buf = Uint8Array.from(atob(nd.s), ch => ch.charCodeAt(0));
   renderInfo(); renderTree();
 }
+// ---- jump box: every stored line as readable text ("CO limp, BTN raise to 8.5bb, SB fold, BB fold: CO to act") ----
+let lines = [];
+function buildLines(){
+  const pos = positions(solve.players); lines = [];
+  for (const nd of solve.nodes) {
+    const toks = nd.h ? nd.h.split('-') : []; const path = []; const words = []; let h = ''; let ok = true;
+    for (const t of toks) { const par = nodeMap.get(h); if (!par) { ok = false; break; } const a = par.acts.find(x => tok(x) === t); if (!a) { ok = false; break; } path.push(a); words.push(`${pos[par.p]} ${actLabel(a).toLowerCase()}`); h = h ? h + '-' + t : t; }
+    if (!ok) continue;
+    lines.push({ nd, path, text: (words.length ? words.join(', ') + ': ' : '') + `${pos[nd.p]} to act`, key: (words.join(' ') + ' ' + pos[nd.p] + ' to act').toLowerCase() });
+  }
+  lines.sort((a, b) => b.nd.reach - a.nd.reach); jumpFilter();
+}
+let jumpSel = 0, jumpHits = [];
+function jumpFilter(){
+  const q = $('jump').value.trim().toLowerCase(); const list = $('jumplist');
+  if (!q) { list.style.display = 'none'; jumpHits = []; return; }
+  const ws = q.split(/\s+/); jumpHits = lines.filter(l => { let i = 0; for (const w of ws) { i = l.key.indexOf(w, i); if (i < 0) return false; i += w.length; } return true; }).slice(0, 30); jumpSel = 0;
+  list.innerHTML = jumpHits.map((l, i) => `<div class="${i === jumpSel ? 'sel' : ''}" data-i="${i}"><span>${l.text}</span><span class="r">${(100*l.nd.reach).toFixed(2)}%</span></div>`).join('') || '<div><span class="r">no stored line matches</span></div>';
+  list.style.display = 'block';
+  list.querySelectorAll('div[data-i]').forEach(d => d.onmousedown = () => jumpTo(+d.dataset.i));
+}
+function jumpTo(i){ const l = jumpHits[i]; if (!l) return; state.path = l.path.slice(); $('jump').value = ''; $('jumplist').style.display = 'none'; renderTree(); writeHash(); window.scrollTo({ top: $('crumbs').getBoundingClientRect().top + window.scrollY - 20 }); }
 function renderInfo(){
   const pos = positions(state.n); let html = '<tr><th>Seat</th><th>Squid</th><th>Total</th><th>Pot only</th></tr>';
   pos.forEach((p, i) => { const sq = (solve.mask>>i)&1; html += `<tr><td>${p}</td><td>${solve.mask ? (sq ? '<span class="missing">needs</span>' : 'has') : '–'}</td><td>${solve.ev[i].toFixed(2)}</td><td>${solve.potEv[i].toFixed(2)}</td></tr>`; });
@@ -238,7 +277,7 @@ function renderTree(){
   nd.acts.forEach((a, i) => {
     const code = a[0]; const childH = h ? h + '-' + tok(a) : tok(a); const child = nodeMap.get(childH);
     const el = document.createElement('div'); el.className = 'act' + (child ? '' : ' leaf');
-    el.innerHTML = `<span class="sw" style="background:${colorOf(a)}"></span><span>${actLabel(a)}<div class="c">${child ? 'click to continue' : (code==='f' ? '' : (solve.params.absmin ? `line under ${100*solve.params.absmin}% of hands: not stored` : solve.minreach ? `line under ${100*solve.minreach}% of hands: not stored` : 'no further decision stored'))}</div></span><span class="f">${(100*tot[i]/w).toFixed(1)}%</span>`;
+    el.innerHTML = `<span class="sw" style="background:${colorOf(a)}"></span><span>${actLabel(a)} <span class="c">[${i+1}]</span><div class="c">${child ? 'click to continue' : (code==='f' ? '' : (solve.params.absmin ? `line under ${100*solve.params.absmin}% of hands: not stored` : solve.minreach ? `line under ${100*solve.minreach}% of hands: not stored` : 'no further decision stored'))}</div></span><span class="f">${(100*tot[i]/w).toFixed(1)}%</span>`;
     if (child) el.onclick = () => { state.path.push(a); renderTree(); writeHash(); };
     $('acts').appendChild(el);
   });
