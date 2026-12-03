@@ -6,7 +6,7 @@
 <title>Squid Game Hold'em – Preflop Ranges</title>
 <style>
   :root { --bg:#111418; --panel:#1a1f26; --line:#2a313b; --txt:#e6e9ee; --muted:#8b96a5; --accent:#4cc3ff;
-          --fold:#3a4350; --check:#4b5a78; --limp:#2e9aa8; --call:#3fae6a; --raise:#e0872a; --allin:#d6344a; }
+          --fold:#3a4350; --check:#4b5a78; --limp:#2e9aa8; --call:#3fae6a; --raise:#e0872a; --raise2:#b45bd6; --raise3:#e8c63a; --raise4:#f0729b; --allin:#d6344a; }
   * { box-sizing:border-box; }
   body { margin:0; font:14px/1.4 system-ui, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--txt); }
   header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; }
@@ -115,7 +115,8 @@
 const DATA = 'data/';
 const STACKS = [100,150,200,250,300,400,500,600,700,800,900,1000,1200,1400,1600,1800,2000];
 const RANKS = 'AKQJT98765432';
-const COLORS = { f:'var(--fold)', x:'var(--check)', l:'var(--limp)', c:'var(--call)', r:'var(--raise)', a:'var(--allin)' };
+const COLORS = { f:'var(--fold)', x:'var(--check)', l:'var(--limp)', c:'var(--call)', r:'var(--raise)', r2:'var(--raise2)', r3:'var(--raise3)', r4:'var(--raise4)', a:'var(--allin)' };
+function colorOf(a){ const t = tok(a); return COLORS[t] || COLORS[t[0]]; }
 let index = null, solve = null, nodeMap = null;
 const state = { n: 6, S: 100, mask: 0, path: [] };
 const $ = id => document.getElementById(id);
@@ -204,7 +205,7 @@ function renderTree(){
     const fr = []; for (let a = 0; a < A; a++) { fr.push(nd.buf[hh*A+a]/255); tot[a] += cw * nd.buf[hh*A+a]/255; }
     const cell = document.createElement('div'); cell.className = 'cell' + (Math.floor(hh/13)===hh%13 ? ' pair' : ''); cell.textContent = label(hh);
     let acc = 0; const stops = [];
-    for (let a = A-1; a >= 0; a--) { const pct = fr[a]*100; if (pct <= 0) continue; stops.push(`${COLORS[nd.acts[a][0]]} ${acc}% ${acc+pct}%`); acc += pct; }
+    for (let a = A-1; a >= 0; a--) { const pct = fr[a]*100; if (pct <= 0) continue; stops.push(`${colorOf(nd.acts[a])} ${acc}% ${acc+pct}%`); acc += pct; }
     cell.style.background = `linear-gradient(to bottom, ${stops.join(', ')})`;
     cell.onmouseenter = () => { $('hover').innerHTML = `<b>${label(hh)}</b> (${cw} combos): ` + nd.acts.map((a,i) => `${actLabel(a)} <b>${(100*fr[i]).toFixed(1)}%</b>`).join(' · '); };
     grid.appendChild(cell);
@@ -212,7 +213,7 @@ function renderTree(){
   nd.acts.forEach((a, i) => {
     const code = a[0]; const childH = h ? h + '-' + tok(a) : tok(a); const child = nodeMap.get(childH);
     const el = document.createElement('div'); el.className = 'act' + (child ? '' : ' leaf');
-    el.innerHTML = `<span class="sw" style="background:${COLORS[code]}"></span><span>${actLabel(a)}<div class="c">${child ? 'click to continue' : (code==='f' ? '' : 'no further decision stored')}</div></span><span class="f">${(100*tot[i]/w).toFixed(1)}%</span>`;
+    el.innerHTML = `<span class="sw" style="background:${colorOf(a)}"></span><span>${actLabel(a)}<div class="c">${child ? 'click to continue' : (code==='f' ? '' : 'no further decision stored')}</div></span><span class="f">${(100*tot[i]/w).toFixed(1)}%</span>`;
     if (child) el.onclick = () => { state.path.push(a); renderTree(); writeHash(); };
     $('acts').appendChild(el);
   });
